@@ -711,6 +711,12 @@ impl Client {
     }
 
     /// The game a presence points at, with its name and icon, for showing a join as a running game.
+    /// The universe (game) a place belongs to.
+    pub async fn place_universe(&self, place_id: u64) -> Result<u64> {
+        let url = format!("https://apis.roblox.com/universes/v1/places/{place_id}/universe");
+        parse::place_universe(&self.get(&url, None, LIST_TTL).await?)
+    }
+
     pub async fn game_for(&self, universe_id: u64, place_id: u64, fallback_name: &str) -> Game {
         let url = format!("https://games.roblox.com/v1/games?universeIds={universe_id}");
         let found = match self.get(&url, None, LIST_TTL).await {

@@ -212,9 +212,33 @@ async fn remove_account(app: AppHandle, state: State<'_, AppState>, account_id: 
     Ok(())
 }
 
+/// `running` games, then `recent` ones that aren't among them.
+#[cfg(any(not(windows), test))]
+fn running_first(running: Vec<Game>, recent: Vec<Game>) -> Vec<Game> {
+    let mut games: Vec<Game> = Vec::with_capacity(running.len() + recent.len());
+    for game in running.into_iter().chain(recent) {
+        if !games.iter().any(|g| g.universe_id == game.universe_id) {
+            games.push(game);
+        }
+    }
+    games
+}
+
 #[tauri::command]
 async fn continue_playing(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Game>> {
-    state.api.continue_playing(&active_cookie(&app).await?.1).await
+    let (account, cookie) = active_cookie(&app).await?;
+    let recent = state.api.continue_playing(&cookie).await?;
+    // Roblox adds a game here only once you leave it (and with an outdated client not before then either), so
+    // games running through Vodka go first.
+    #[cfg(not(windows))]
+    {
+        return Ok(running_first(instances::games_of(&state.instances, account.id), recent));
+    }
+    #[cfg(windows)]
+    {
+        let _ = account;
+        Ok(recent)
+    }
 }
 
 #[tauri::command]
@@ -446,6 +470,19 @@ async fn join_friend(app: AppHandle, state: State<'_, AppState>, user_id: u64) -
 #[tauri::command]
 async fn refresh_instance_games(app: AppHandle, state: State<'_, AppState>) -> Result<bool> {
     let mut changed = false;
+    // With an outdated client Roblox doesn't say where the account is, but Mocktail's log does.
+    #[cfg(not(windows))]
+    for (instance_id, local, shown_place, shown_universe) in instances::locally_tracked(&state.instances) {
+        let Some(place) = local.filter(|&p| p != shown_place) else { continue };
+        let Ok(universe) = state.api.place_universe(place).await else { continue };
+        // A teleport to another place of the same game.
+        if universe == shown_universe {
+            continue;
+        }
+        let game = state.api.game_for(universe, place, "A game").await;
+        instances::set_game(&state.instances, instance_id, game);
+        changed = true;
+    }
     for (instance_id, account_id, universe_id) in instances::running_games(&state.instances) {
         let Some(here) = own_presence(&app, &state.api, account_id).await else { continue };
         // Out of the game for two checks in a row, with auto-rejoin on: bring the account back.
@@ -1749,6 +1786,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn running_games_come_first_once() {
+        let game = |universe_id, name: &str| Game { universe_id, place_id: universe_id * 10, name: name.into(), playing: None, icon_url: None };
+        let games = running_first(vec![game(2, "now")], vec![game(1, "a"), game(2, "now (Roblox)"), game(3, "b")]);
+        let names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["now", "a", "b"]);
+    }
+
     use super::*;
 
     fn game() -> Game {

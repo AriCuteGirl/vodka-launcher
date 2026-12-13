@@ -11,7 +11,7 @@ pub mod slots;
 use crate::accounts;
 use crate::error::{AppError, Result};
 use crate::mocktail::detect::{APP_ID, FlatpakError};
-use crate::mocktail::launch::{ExitReport, classify_exit, fps_between, is_running_marker, is_signin_failure, launch_uri, parse_outdated_client, parse_present_sample, redact};
+use crate::mocktail::launch::{ExitReport, classify_exit, fps_between, is_running_marker, is_signin_failure, launch_uri, parse_experience_place, parse_outdated_client, parse_present_sample, redact};
 use crate::roblox_api::Game;
 use crate::settings::SavedAccount;
 use profiles::ProfilePaths;
@@ -43,6 +43,11 @@ struct Instance {
     disconnected: bool,
     /// How many presence checks in a row said "not in a game".
     absent_checks: u8,
+    /// Mocktail runs an older Roblox client than the newest. Roblox then doesn't report the account as in a game,
+    /// so presence can't be trusted for this game and Mocktail's own log is used instead.
+    outdated: bool,
+    /// The place Mocktail last said it is drawing.
+    local_place: Option<u64>,
     log: VecDeque<String>,
     profile: ProfilePaths,
     sample: Option<(Instant, u64)>,
@@ -178,6 +183,12 @@ fn pump<R: AsyncRead + Unpin + Send + 'static>(reader: R, app: AppHandle, manage
                     }
                     inst.frame_sample = Some(sample);
                 }
+                if parse_outdated_client(&line).is_some() {
+                    inst.outdated = true;
+                }
+                if let Some(place) = parse_experience_place(&line) {
+                    inst.local_place = Some(place);
+                }
                 if !inst.playing && is_running_marker(&line) {
                     inst.playing = true;
                     inst.started_at_ms = now_ms();
@@ -273,6 +284,8 @@ pub async fn launch(
         auto_rejoin,
         disconnected: false,
         absent_checks: 0,
+        outdated: false,
+        local_place: None,
         log: VecDeque::new(),
         profile,
         sample: None,
@@ -491,7 +504,8 @@ pub fn note_presence(manager: &SharedManager, id: u32, in_game: bool) -> bool {
     let mut m = manager.lock().unwrap();
     let Some(inst) = m.instances.iter_mut().find(|i| i.id == id) else { return false };
     let settled = inst.playing && now_ms().saturating_sub(inst.started_at_ms) >= SETTLE_MS;
-    if in_game || !settled || !inst.auto_rejoin || inst.stopping {
+    // With an outdated client Roblox never reports the account as in a game, so "not in a game" means nothing.
+    if in_game || inst.outdated || !settled || !inst.auto_rejoin || inst.stopping {
         inst.absent_checks = 0;
         return false;
     }
@@ -518,6 +532,21 @@ pub fn stop_for_rejoin(manager: &SharedManager, id: u32) -> Result<()> {
 /// (instance id, account id, universe id) of every running game, for checking where each account really is.
 pub fn running_games(manager: &SharedManager) -> Vec<(u32, u64, u64)> {
     manager.lock().unwrap().instances.iter().map(|i| (i.id, i.account.id, i.game.universe_id)).collect()
+}
+
+/// Running games whose Roblox client is outdated, so Roblox's presence is no help: (instance, place Mocktail says
+/// it is drawing, place and universe of the game Vodka shows).
+pub fn locally_tracked(manager: &SharedManager) -> Vec<(u32, Option<u64>, u64, u64)> {
+    let m = manager.lock().unwrap();
+    m.instances.iter().filter(|i| i.outdated).map(|i| (i.id, i.local_place, i.game.place_id, i.game.universe_id)).collect()
+}
+
+/// The games `account_id` is playing through Vodka right now, newest first.
+pub fn games_of(manager: &SharedManager, account_id: u64) -> Vec<Game> {
+    let m = manager.lock().unwrap();
+    let mut mine: Vec<&Instance> = m.instances.iter().filter(|i| i.account.id == account_id && !i.stopping).collect();
+    mine.sort_by_key(|i| std::cmp::Reverse(i.started_at_ms));
+    mine.into_iter().map(|i| i.game.clone()).collect()
 }
 
 /// Records that an instance is now in a different game (the player switched inside Roblox).

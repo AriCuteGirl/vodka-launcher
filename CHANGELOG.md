@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+While Mocktail runs an outdated Roblox client, Vodka follows your game from Mocktail itself instead of from Roblox.
+
+- The game you're playing is first in Continue playing (and the big card on Home) as soon as it starts, instead of
+  only after you close it.
+- Switching games inside Roblox updates the game Vodka shows, read from Mocktail's log.
+- Auto-rejoin no longer restarts a game just because Roblox doesn't report you as in it, which it never does with an
+  outdated client.
+- The red "outdated Roblox client" pop-up is gone; a short grey note in the Mocktail box remains. Your friends on
+  Roblox still see you as online, not in a game, until Mocktail supports the newest client.
+
 ## 0.5.2 (2026-11-21)
 
 Vodka finds Mocktail on NixOS again.

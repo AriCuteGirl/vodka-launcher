@@ -40,6 +40,15 @@ pub fn parse_outdated_client(line: &str) -> Option<OutdatedClient> {
     (version(running) && version(newest)).then(|| OutdatedClient { running: running.to_owned(), newest: newest.to_owned() })
 }
 
+/// Reads the place Mocktail says the game is drawing, from
+/// `[experience] first game frame published to presence frame=1 place_id=88731063470782`.
+/// Mocktail prints it again after every teleport, so it follows game switches inside Roblox.
+pub fn parse_experience_place(line: &str) -> Option<u64> {
+    let rest = line.split("[experience] first game frame published to presence").nth(1)?;
+    let id = rest.split("place_id=").nth(1)?.split_whitespace().next()?;
+    id.parse().ok().filter(|&id| id > 0)
+}
+
 /// Mocktail prints this once the game is drawing frames.
 pub fn is_running_marker(line: &str) -> bool {
     line.contains("[perf] present_sample")
@@ -127,6 +136,15 @@ mod tests {
         );
         assert_eq!(parse_outdated_client("[native-updater] using Roblox 2.748.1527 (22294)"), None);
         assert_eq!(parse_outdated_client("[native-updater] kept Roblox 2.742.1059 (3222); nothing newer"), None);
+    }
+
+    #[test]
+    fn reads_the_place_being_played() {
+        let line = "  [experience] first game frame published to presence frame=14047 place_id=88731063470782";
+        assert_eq!(parse_experience_place(line), Some(88731063470782));
+        assert_eq!(parse_experience_place("[experience] launching place_id=88731063470782 join_request_type=1"), None);
+        assert_eq!(parse_experience_place("[experience] first game frame published to presence frame=1 place_id=x"), None);
+        assert_eq!(parse_experience_place("[experience] first game frame published to presence frame=1 place_id=0"), None);
     }
 
     #[test]
