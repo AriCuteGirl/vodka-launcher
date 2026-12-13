@@ -132,6 +132,18 @@ export async function loadHome() {
   ]);
 }
 
+/** Reloads Continue playing without showing it as loading, so a game that just started moves to the front. */
+export async function refreshContinuePlaying() {
+  const forAccount = app.account?.id;
+  if (!forAccount || !app.online) return;
+  try {
+    const data = await api.continuePlaying();
+    if (app.account?.id === forAccount) app.continuePlaying = { status: "ready", data };
+  } catch {
+    // Keep what's shown; the next change tries again.
+  }
+}
+
 export async function setFlags(flags: { onboarded?: boolean; multiInstanceAccepted?: boolean }) {
   try {
     app.settings = await api.setFlags(flags);
@@ -435,21 +447,12 @@ export async function boot() {
   await api.onInstancesChanged(() => {
     void refreshInstances();
     void refreshMocktail();
+    void refreshContinuePlaying();
   });
   await api.onInstanceExit(onExit);
   await api.onInstanceError((error) => toast(error.message, "danger"));
-  await api.onOutdatedClient((client) => {
-    const first = app.outdatedClient?.running !== client.running || app.outdatedClient?.newest !== client.newest;
-    app.outdatedClient = client;
-    // Once per app run (and again if the versions change), not for every game.
-    if (first) {
-      toast(
-        `Mocktail is running an outdated Roblox client (${client.running}; the newest is ${client.newest}). Games still start, but Roblox may not show you as playing or update Continue playing until Mocktail adds support for ${client.newest}.`,
-        "danger",
-        12000,
-      );
-    }
-  });
+  // Shown as a short note in the Mocktail box; Vodka follows the game from Mocktail's own log meanwhile.
+  await api.onOutdatedClient((client) => (app.outdatedClient = client));
   await api.onSignedIn((user) => {
     app.signingIn = false;
     app.account = user;
@@ -473,7 +476,10 @@ export async function boot() {
   setInterval(async () => {
     if (app.instances.length === 0 || !app.online) return;
     try {
-      if (await api.refreshInstanceGames()) await refreshInstances();
+      if (await api.refreshInstanceGames()) {
+        await refreshInstances();
+        void refreshContinuePlaying();
+      }
     } catch {
       // Not worth a message; the next round will try again.
     }

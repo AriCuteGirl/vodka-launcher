@@ -23,6 +23,17 @@ pub struct Game {
     pub icon_url: Option<String>,
 }
 
+/// `{"universeId": 123}` from apis.roblox.com/universes/v1/places/{id}/universe.
+pub fn place_universe(body: &str) -> Result<u64> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Raw {
+        universe_id: Option<u64>,
+    }
+    let raw: Raw = serde_json::from_str(body).map_err(|e| bad("place universe", e))?;
+    raw.universe_id.filter(|&id| id > 0).ok_or_else(|| AppError::Api("Roblox didn't say which game that place belongs to.".into()))
+}
+
 fn bad(what: &str, e: impl std::fmt::Display) -> AppError {
     AppError::Api(format!("{what}: {e}"))
 }
@@ -1147,6 +1158,13 @@ pub fn assemble(ids: &[u64], games: Vec<Game>, icons: &HashMap<u64, String>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_which_game_a_place_belongs_to() {
+        assert_eq!(place_universe(r#"{"universeId":7018406879}"#).unwrap(), 7018406879);
+        assert!(place_universe(r#"{"universeId":null}"#).is_err());
+        assert!(place_universe("nope").is_err());
+    }
 
     const GAMES: &str = include_str!("../../tests/fixtures/games.json");
     const ICONS: &str = include_str!("../../tests/fixtures/game_icons.json");

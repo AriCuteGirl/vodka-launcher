@@ -93,9 +93,9 @@
         <dd title={m.robloxVersion ?? undefined}>{m.robloxVersion ?? "downloads on first launch"}</dd>
       </dl>
       {#if app.outdatedClient && !onWindows()}
-        <p class="outdated small">
-          <b>Outdated Roblox client.</b> Mocktail can't use Roblox {app.outdatedClient.newest} yet, so it runs {app.outdatedClient.running}. Roblox may not
-          show you as playing or update Continue playing until Mocktail updates.
+        <p class="outdated small" title="Mocktail can't use Roblox {app.outdatedClient.newest} yet, so it runs {app.outdatedClient.running}.">
+          Roblox client {app.outdatedClient.running} (newest is {app.outdatedClient.newest}). Vodka shows what you're playing; your friends
+          on Roblox see you as online until Mocktail updates.
         </p>
       {/if}
     {:else}
@@ -173,7 +173,7 @@
     margin-top: var(--s-2);
   }
   .outdated {
-    color: var(--warn, var(--text-1));
+    color: var(--text-2, var(--text-1));
     line-height: 1.4;
   }
   .icon {
